@@ -20,7 +20,7 @@ The installer renames the original `nsgcepa` binary and replaces it with a wrapp
 ## Install
 
 ```bash
-git clone https://github.com/<you>/citrix-epa-bypass.git
+git clone https://github.com/okskaok3-hub/citrix-epa-bypass.git
 cd citrix-epa-bypass
 sudo bash install.sh
 ```
