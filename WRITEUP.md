@@ -1,7 +1,7 @@
 # Citrix Gateway EPA Posture Bypass on Linux
 
 **Date:** 2026-12-14  
-**Author:** aditya.rathee@net-square.com  
+**Author:** net-square.com  
 **Target:** `https://workspace.kotak.com` (Citrix NetScaler Gateway, End Point Analysis)  
 **Client:** Kali Linux 6.17.10 (x86\_64), Citrix Workspace 26.08, EPA client `nsepa` 26.8.2  
 **Tool:** zword 0.2.2 (Rust-based binary analysis)  
