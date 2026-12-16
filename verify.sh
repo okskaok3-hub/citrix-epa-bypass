@@ -58,8 +58,16 @@ check "nsgcepa.desktop in user applications" \
     "Run: cp /usr/share/applications/nsgcepa.desktop ~/.local/share/applications/"
 
 check "Handler registered in mimeapps.list" \
-    "grep -q 'x-scheme-handler/nsgcepa=nsgcepa.desktop' ~/.config/mimeapps.list 2>/dev/null" \
-    "Run: echo 'x-scheme-handler/nsgcepa=nsgcepa.desktop' — add under [Default Applications] in ~/.config/mimeapps.list"
+    "grep -q 'x-scheme-handler/nsgcepa=nsgcepa.desktop' ~/.config/mimeapps.list 2>/dev/null || grep -q 'x-scheme-handler/nsgcepa=nsgcepa.desktop' ~/.local/share/applications/mimeapps.list 2>/dev/null" \
+    "Run: sudo bash install.sh (registers in both mimeapps.list locations)"
+
+check "xdg-mime resolves nsgcepa handler" \
+    "command -v xdg-mime >/dev/null && xdg-mime query default x-scheme-handler/nsgcepa 2>/dev/null | grep -q nsgcepa.desktop" \
+    "Run: xdg-mime default nsgcepa.desktop x-scheme-handler/nsgcepa"
+
+check ".desktop file format valid (Terminal=false)" \
+    "grep -q '^Terminal=false$' ~/.local/share/applications/nsgcepa.desktop 2>/dev/null" \
+    "Re-run: sudo bash install.sh (fixes .desktop format)"
 
 check "libepalib.so exists" \
     "[ -f $EPA_DIR/libepalib.so ]" \
@@ -88,8 +96,19 @@ echo "  ━━━━━━━━━━━━━━━━━━━━━━━━
 if [ "$FAIL" -eq 0 ]; then
     echo "  All $PASS checks passed ✓"
     echo ""
-    echo "  If the scan still fails, close your browser completely,"
-    echo "  reopen it, and try again."
+    echo "  If the scan still fails:"
+    echo "  1. Kill ALL browser processes: pkill -f chrome; pkill -f chromium; pkill -f brave"
+    echo "  2. Test handler manually: xdg-open 'nsgcepa://test'"
+    echo "  3. Restart browser and try again"
+    echo ""
+    echo "  Manual test:"
+    XDG_RESULT=$(xdg-mime query default x-scheme-handler/nsgcepa 2>/dev/null)
+    echo "    xdg-mime query: ${XDG_RESULT:-EMPTY (broken!)}"
+    echo "    Desktop: ${XDG_CURRENT_DESKTOP:-unknown}"
+    echo "    Browser:"
+    for b in google-chrome chromium-browser chromium brave-browser firefox; do
+        command -v "$b" &>/dev/null && echo "      $b ($(command -v "$b"))"
+    done
 else
     echo "  $PASS passed, $FAIL failed ✗"
     echo ""

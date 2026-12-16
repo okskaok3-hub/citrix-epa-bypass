@@ -182,24 +182,20 @@ stage "Register browser handler"
 REAL_USER="${SUDO_USER:-$USER}"
 REAL_HOME=$(eval echo "~$REAL_USER")
 
-# Ensure .desktop file exists system-wide
-if [ ! -f /usr/share/applications/nsgcepa.desktop ]; then
-    cat > /usr/share/applications/nsgcepa.desktop << 'DESKTOP'
+# Write correct .desktop file (always overwrite to fix format issues)
+cat > /usr/share/applications/nsgcepa.desktop << 'DESKTOP'
 [Desktop Entry]
-Version=26.8.2
+Version=1.0
 Name=nsgcepa
-Comment=Linux NSG EPA executable
+Comment=Citrix EPA endpoint scanner
 Exec=/opt/Citrix/Browser-EPA/nsgcepa %u
-Icon=
-Terminal=False
+Terminal=false
 Type=Application
-Categories=Application; Utility;
+Categories=Network;Security;
 MimeType=x-scheme-handler/nsgcepa;
+NoDisplay=true
 DESKTOP
-    echo "  Created nsgcepa.desktop                    ✓"
-else
-    echo "  nsgcepa.desktop exists                     ✓"
-fi
+echo "  Installed nsgcepa.desktop (system)         ✓"
 
 # Copy to user's local applications
 USER_APPS="$REAL_HOME/.local/share/applications"
@@ -208,22 +204,27 @@ cp /usr/share/applications/nsgcepa.desktop "$USER_APPS/"
 chown "$REAL_USER":"$REAL_USER" "$USER_APPS/nsgcepa.desktop"
 echo "  Copied to user applications                ✓"
 
-# Register in mimeapps.list
-MIMEAPPS="$REAL_HOME/.config/mimeapps.list"
-mkdir -p "$(dirname "$MIMEAPPS")"
-touch "$MIMEAPPS"
-chown "$REAL_USER":"$REAL_USER" "$MIMEAPPS"
+# Register in BOTH mimeapps.list locations (some DEs read different ones)
+for MIMEAPPS in "$REAL_HOME/.config/mimeapps.list" "$USER_APPS/mimeapps.list"; do
+    mkdir -p "$(dirname "$MIMEAPPS")"
+    touch "$MIMEAPPS"
+    chown "$REAL_USER":"$REAL_USER" "$MIMEAPPS"
 
-# Remove any existing nsgcepa entries
-sed -i '/x-scheme-handler\/nsgcepa/d' "$MIMEAPPS"
+    sed -i '/x-scheme-handler\/nsgcepa/d' "$MIMEAPPS"
 
-# Add under [Default Applications]
-if grep -q '^\[Default Applications\]' "$MIMEAPPS"; then
-    sed -i '/^\[Default Applications\]/a x-scheme-handler/nsgcepa=nsgcepa.desktop' "$MIMEAPPS"
-else
-    printf '\n[Default Applications]\nx-scheme-handler/nsgcepa=nsgcepa.desktop\n' >> "$MIMEAPPS"
-fi
+    if grep -q '^\[Default Applications\]' "$MIMEAPPS"; then
+        sed -i '/^\[Default Applications\]/a x-scheme-handler/nsgcepa=nsgcepa.desktop' "$MIMEAPPS"
+    else
+        printf '\n[Default Applications]\nx-scheme-handler/nsgcepa=nsgcepa.desktop\n' >> "$MIMEAPPS"
+    fi
+done
 echo "  Registered in mimeapps.list                ✓"
+
+# Explicit xdg-mime registration (most reliable for Chrome/Chromium)
+if command -v xdg-mime &>/dev/null; then
+    su "$REAL_USER" -c "xdg-mime default nsgcepa.desktop x-scheme-handler/nsgcepa" >>"$LOGFILE" 2>&1 || true
+    echo "  xdg-mime default set                       ✓"
+fi
 
 # KDE-specific: register protocol handler
 if [ "${XDG_CURRENT_DESKTOP:-}" = "KDE" ] || [ -d "$REAL_HOME/.local/share/kservices5" ] || command -v kbuildsycoca5 &>/dev/null; then
@@ -243,15 +244,15 @@ makedir=false
 deleting=false
 KPROTO
     chown -R "$REAL_USER":"$REAL_USER" "$KDE_SERVICES"
-    # Rebuild KDE service cache
     if command -v kbuildsycoca5 &>/dev/null; then
         su "$REAL_USER" -c "kbuildsycoca5 --noincremental" >>"$LOGFILE" 2>&1 || true
     fi
     echo "  KDE protocol handler registered            ✓"
 fi
 
-# Update desktop database
+# Update desktop databases
 if command -v update-desktop-database &>/dev/null; then
+    update-desktop-database /usr/share/applications >>"$LOGFILE" 2>&1 || true
     update-desktop-database "$USER_APPS" >>"$LOGFILE" 2>&1 || true
 fi
 
