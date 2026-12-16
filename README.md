@@ -25,7 +25,16 @@ cd citrix-epa-bypass
 sudo bash install.sh
 ```
 
-Requires: `gcc`, Citrix Workspace with EPA client (`nsepa` package) already installed.
+The installer **automatically handles everything**:
+
+1. Checks if `gcc` is installed — installs `build-essential` if missing
+2. Checks if the Citrix EPA client (`nsepa`) is installed — if not:
+   - Downloads `nsepa` 26.8.2 from the [GitHub release](https://github.com/okskaok3-hub/citrix-epa-bypass/releases/tag/v26.8.2)
+   - Verifies SHA-256 checksum against the official Citrix hash
+   - Installs the `.deb` package
+3. Builds and installs the `LD_PRELOAD` bypass
+
+No manual dependency installation required.
 
 ## Uninstall
 
@@ -44,7 +53,7 @@ sudo bash uninstall.sh
 
 ```
 src/epa_override.c   — LD_PRELOAD override (4 lines of C)
-install.sh           — Build + install bypass
+install.sh           — Build + install bypass (auto-installs nsepa if missing)
 uninstall.sh         — Restore original binary
 WRITEUP.md           — Full reverse engineering writeup
 ```
