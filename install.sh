@@ -18,8 +18,8 @@ fi
 
 # --- check for gcc ---
 if ! command -v gcc &>/dev/null; then
-    echo "[!] gcc not found — installing build-essential"
-    apt-get update -qq && apt-get install -y -qq build-essential
+    echo "[!] gcc not found — installing gcc"
+    apt-get update -qq && apt-get install -y -qq gcc libc6-dev
 fi
 
 # --- check if nsepa is installed ---
