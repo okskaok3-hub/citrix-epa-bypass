@@ -8,7 +8,7 @@ Citrix NetScaler Gateway EPA policies can require `opswat` and `epafactory` thir
 
 ## How it works
 
-The bypass uses `LD_PRELOAD` to interpose the `evaluate_scan` function exported by `libepalib.so`. The override returns `0` (pass) for every scan, so the EPA result string reports all checks as compliant.
+The bypass uses `LD_PRELOAD` to interpose the `evaluate_EPA` function exported by `libepalib.so`. The override returns `0` (pass) for every scan, so the EPA result string reports all checks as compliant.
 
 ```
 Before:  csecstring: [22]  →  gateway: [00]  →  Access Denied
@@ -36,6 +36,24 @@ The installer **automatically handles everything**:
 
 No manual dependency installation required.
 
+## Browser compatibility
+
+| Browser | Status |
+|---------|--------|
+| Chromium / Chrome | **Works** — recommended |
+| Brave | **Works** |
+| Firefox ESR | **Does not work** — silently blocks `nsgcepa://` protocol handler launches from JavaScript |
+
+If you must use Firefox, type `nsgcepa://test` in the address bar first to register the handler, then try the EPA page. This may work in some Firefox versions but is unreliable.
+
+## Diagnostics
+
+```bash
+bash verify.sh
+```
+
+Runs 15 checks covering the bypass installation, handler registration, runtime library dependencies, and last scan result.
+
 ## Uninstall
 
 ```bash
@@ -44,16 +62,18 @@ sudo bash uninstall.sh
 
 ## Tested on
 
-- Kali Linux 6.17.10 (x86_64)
+- Kali Linux 6.17.10 / 6.19.14 (x86_64)
 - Citrix Workspace 26.08 (`icaclient` 26.08.0.225)
 - EPA client `nsepa` 26.8.2
 - `libepalib.so` with symbol table intact
+- Chromium 136+ / Chrome / Brave
 
 ## Files
 
 ```
-src/epa_override.c   — LD_PRELOAD override (4 lines of C)
-install.sh           — Build + install bypass (auto-installs nsepa if missing)
+src/epa_override.c   — LD_PRELOAD override (evaluate_EPA interposition)
+install.sh           — Build + install bypass, register browser handler
+verify.sh            — 15-point diagnostic checker
 uninstall.sh         — Restore original binary
 WRITEUP.md           — Full reverse engineering writeup
 ```
