@@ -22,7 +22,7 @@ echo "  ━━━━━━━━━━━━━━━━━━━━━━━━
 echo ""
 
 check "nsepa package installed" \
-    "dpkg -l nsepa 2>/dev/null | grep -q '^ii'" \
+    "dpkg -l nsepa 2>/dev/null | grep -q '^ii' || ([ -f $EPA_DIR/nsgcepa ] || [ -f $EPA_DIR/nsgcepa.real ])" \
     "Run: sudo bash install.sh"
 
 check "nsgcepa.real (original binary) exists" \
@@ -48,6 +48,15 @@ check "epa_override.so exports evaluate_EPA" \
 check "epa_override.so loads without errors" \
     "ldd $EPA_DIR/epa_override.so 2>&1 | grep -qv 'not found'" \
     "Missing library dependency"
+
+REAL_BIN="$EPA_DIR/nsgcepa.real"
+[ -f "$REAL_BIN" ] || REAL_BIN="$EPA_DIR/nsgcepa"
+if [ -f "$REAL_BIN" ] && file "$REAL_BIN" 2>/dev/null | grep -q ELF; then
+    MISSING=$(ldd "$REAL_BIN" 2>/dev/null | grep "not found" | awk '{print $1}' | tr '\n' ' ')
+    check "nsgcepa runtime libraries present" \
+        "[ -z '$MISSING' ]" \
+        "Missing: ${MISSING:-none}. Run: sudo apt-get install -y libpugixml1v5 libgtk-3-0"
+fi
 
 check "nsgcepa.desktop in system applications" \
     "[ -f /usr/share/applications/nsgcepa.desktop ]" \

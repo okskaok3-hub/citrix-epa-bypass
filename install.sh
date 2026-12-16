@@ -75,9 +75,51 @@ fi
 # ── STAGE 2: Install dependencies ──
 stage "Dependencies"
 
+DEPS_NEEDED=false
+APT_UPDATED=false
+
 if [ "$GCC_NEEDED" = true ]; then
+    DEPS_NEEDED=true
+fi
+
+# Check nsgcepa runtime libraries
+NSGCEPA_BIN="$EPA_DIR/nsgcepa"
+[ -f "$EPA_DIR/nsgcepa.real" ] && NSGCEPA_BIN="$EPA_DIR/nsgcepa.real"
+MISSING_LIBS=""
+if [ -f "$NSGCEPA_BIN" ] && file "$NSGCEPA_BIN" | grep -q ELF; then
+    MISSING_LIBS=$(ldd "$NSGCEPA_BIN" 2>/dev/null | grep "not found" | awk '{print $1}' || true)
+fi
+
+if [ "$DEPS_NEEDED" = true ] || [ -n "$MISSING_LIBS" ]; then
     run_quiet "Updating package lists..."      apt-get update -qq
-    run_quiet "Installing gcc + libc6-dev..."  apt-get install -y -qq gcc libc6-dev
+    APT_UPDATED=true
+    if [ "$GCC_NEEDED" = true ]; then
+        run_quiet "Installing gcc + libc6-dev..."  apt-get install -y -qq gcc libc6-dev
+    fi
+    if [ -n "$MISSING_LIBS" ]; then
+        echo "  Missing libraries: $MISSING_LIBS"
+        # Map common missing libs to packages
+        for lib in $MISSING_LIBS; do
+            PKG=""
+            case "$lib" in
+                libpugixml*)   PKG="libpugixml1v5" ;;
+                libgtk-3*)     PKG="libgtk-3-0" ;;
+                libglib-2*)    PKG="libglib2.0-0" ;;
+                libcurl*)      PKG="libcurl4" ;;
+                libssl*)       PKG="libssl3" ;;
+                libgpgme*)     PKG="libgpgme11" ;;
+                *)
+                    # Try apt-file or just apt search
+                    PKG=$(apt-cache search "$lib" 2>/dev/null | head -1 | awk '{print $1}')
+                    ;;
+            esac
+            if [ -n "$PKG" ]; then
+                run_quiet "Installing $PKG (provides $lib)..."  apt-get install -y -qq "$PKG"
+            else
+                echo "  [!] Cannot find package for $lib — install manually"
+            fi
+        done
+    fi
 else
     echo "  Nothing to install — all dependencies met  ✓"
 fi
