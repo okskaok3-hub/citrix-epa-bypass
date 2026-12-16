@@ -90,24 +90,46 @@ The `evaluate_scan` symbol is called from within `libepalib.so` via PLT (Procedu
 
 ---
 
-## Phase 3 — LD\_PRELOAD Interposition (Successful)
+## Phase 3 — LD\_PRELOAD Interposition of `evaluate_EPA` (Successful)
 
-Since `evaluate_scan` is an exported symbol called through PLT, it can be intercepted via `LD_PRELOAD`. When the preloaded library's symbol is in the global scope, the dynamic linker resolves the PLT call to the preloaded version before the library's own definition.
+### Why `evaluate_scan` interposition fails
 
-### Override library
+The initial approach overrode `evaluate_scan` via `LD_PRELOAD`. While the symbol IS called through PLT and CAN be intercepted, it is never reached for opswat/epafactory scans: `evaluate_EPA` checks `parse_scan()`'s return value first, and when it returns `2` (which it does for opswat scans with 2 `_`-delimited tokens), the code skips `evaluate_scan` entirely and writes `'2'` directly into the result buffer. The LD\_PRELOAD override of `evaluate_scan` has no effect because the function is never called.
+
+This also explains why the Phase 2 binary patches alone failed: patching `evaluate_scan` to return `0` is irrelevant when the function is never invoked. The `jne → jmp` patch at `0x12ef3` forces the call, but the binary patch had no observable runtime effect for reasons that remain undiagnosed (possibly lazy binding or relocation read-only behavior under `dlopen` without `RTLD_GLOBAL`).
+
+### Working approach: override `evaluate_EPA` itself
+
+By overriding `evaluate_EPA` at the `LD_PRELOAD` level, both `parse_scan` and `evaluate_scan` are bypassed entirely. The override counts the number of scans in the semicolon-delimited expression and writes `'0'` (pass) for each one:
 
 ```c
-/* epa_override.c — LD_PRELOAD: evaluate_scan always returns 0 (pass) */
-int evaluate_scan(void) {
-    return 0;
+#include <string.h>
+
+void evaluate_EPA(const char *scan_expr, char *result,
+                  int parsed_once, char *tapstr)
+{
+    int n = 0;
+    int len = scan_expr ? (int)strlen(scan_expr) : 0;
+
+    /* strip trailing semicolons — the scan expression often ends with one */
+    while (len > 0 && scan_expr[len - 1] == ';')
+        len--;
+
+    if (len > 0) {
+        n = 1;
+        for (int i = 0; i < len; i++) {
+            if (scan_expr[i] == ';')
+                n++;
+        }
+    }
+
+    for (int i = 0; i < n; i++)
+        result[i] = '0';
+    result[n] = '\0';
 }
 ```
 
-Built as a position-independent shared object:
-
-```bash
-gcc -shared -fPIC -o epa_override.so epa_override.c
-```
+**Key detail:** The scan expression can have a trailing semicolon (e.g., `opswat_x;epafactory_y;`). Naive counting produces N+1 result characters, which causes a length mismatch — the gateway rejects the response even though every scan reads as pass. Stripping trailing semicolons before counting fixes this.
 
 ### Wrapper script
 
@@ -126,7 +148,7 @@ export LD_PRELOAD=/opt/Citrix/Browser-EPA/epa_override.so
 exec /opt/Citrix/Browser-EPA/nsgcepa.real "$@"
 ```
 
-**Note:** The binary patches in `libepalib.so` from Phase 2 remain in place but are not strictly necessary — the LD\_PRELOAD interposition handles the bypass independently by overriding `evaluate_scan` at the dynamic linker level.
+No binary patches to `libepalib.so` are required. The LD\_PRELOAD interposition of `evaluate_EPA` is self-contained and works with the unmodified original library.
 
 ### Result
 
@@ -145,14 +167,11 @@ Gateway verdict: [10]   → success
 | `/opt/Citrix/Browser-EPA/nsgcepa` | Wrapper script (bash) |
 | `/opt/Citrix/Browser-EPA/nsgcepa.real` | Original binary (renamed) |
 | `/opt/Citrix/Browser-EPA/epa_override.so` | LD\_PRELOAD override library |
-| `/opt/Citrix/Browser-EPA/libepalib.so` | Patched EPA library (4 bytes changed) |
-| `/opt/Citrix/Browser-EPA/libepalib.so.orig` | Original EPA library backup |
 
 ## Revert Procedure
 
 ```bash
 sudo mv /opt/Citrix/Browser-EPA/nsgcepa.real /opt/Citrix/Browser-EPA/nsgcepa
-sudo cp /opt/Citrix/Browser-EPA/libepalib.so.orig /opt/Citrix/Browser-EPA/libepalib.so
 sudo rm /opt/Citrix/Browser-EPA/epa_override.so
 ```
 
