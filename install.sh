@@ -298,6 +298,31 @@ if command -v update-desktop-database &>/dev/null; then
     update-desktop-database "$USER_APPS" >>"$LOGFILE" 2>&1 || true
 fi
 
+# Firefox-specific: register handler in all profiles
+FF_DIR="$REAL_HOME/.mozilla/firefox"
+if [ -d "$FF_DIR" ]; then
+    FF_FIXED=0
+    for FF_PROFILE in "$FF_DIR"/*.default*; do
+        [ -d "$FF_PROFILE" ] || continue
+        HFILE="$FF_PROFILE/handlers.json"
+        python3 -c "
+import json, os, sys
+p = sys.argv[1]
+if os.path.exists(p):
+    with open(p) as f: h = json.load(f)
+else:
+    h = {'defaultHandlersVersion': {}, 'mimeTypes': {}, 'schemes': {}}
+h.setdefault('schemes', {})['nsgcepa'] = {
+    'action': 2,
+    'handlers': [{'name': 'nsgcepa', 'path': '/opt/Citrix/Browser-EPA/nsgcepa'}]
+}
+with open(p, 'w') as f: json.dump(h, f)
+" "$HFILE" 2>>"$LOGFILE" && FF_FIXED=$((FF_FIXED + 1))
+        chown "$REAL_USER":"$REAL_USER" "$HFILE"
+    done
+    [ "$FF_FIXED" -gt 0 ] && echo "  Firefox handler registered ($FF_FIXED profiles) ✓"
+fi
+
 # ── Done ──
 rm -f "$LOGFILE"
 
