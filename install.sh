@@ -12,7 +12,7 @@ LOGFILE="$(mktemp /tmp/epa-install-XXXX.log)"
 
 # --- helpers ---
 STAGE=0
-TOTAL_STAGES=5
+TOTAL_STAGES=6
 
 stage() {
     STAGE=$((STAGE + 1))
@@ -174,6 +174,86 @@ exec /opt/Citrix/Browser-EPA/nsgcepa.real "$@"
 WRAPPER
 chmod 755 "$EPA_DIR/nsgcepa"
 echo "  Installing wrapper script                  ✓"
+
+# ── STAGE 6: Register browser handler ──
+stage "Register browser handler"
+
+# Determine real user (script runs as sudo)
+REAL_USER="${SUDO_USER:-$USER}"
+REAL_HOME=$(eval echo "~$REAL_USER")
+
+# Ensure .desktop file exists system-wide
+if [ ! -f /usr/share/applications/nsgcepa.desktop ]; then
+    cat > /usr/share/applications/nsgcepa.desktop << 'DESKTOP'
+[Desktop Entry]
+Version=26.8.2
+Name=nsgcepa
+Comment=Linux NSG EPA executable
+Exec=/opt/Citrix/Browser-EPA/nsgcepa %u
+Icon=
+Terminal=False
+Type=Application
+Categories=Application; Utility;
+MimeType=x-scheme-handler/nsgcepa;
+DESKTOP
+    echo "  Created nsgcepa.desktop                    ✓"
+else
+    echo "  nsgcepa.desktop exists                     ✓"
+fi
+
+# Copy to user's local applications
+USER_APPS="$REAL_HOME/.local/share/applications"
+mkdir -p "$USER_APPS"
+cp /usr/share/applications/nsgcepa.desktop "$USER_APPS/"
+chown "$REAL_USER":"$REAL_USER" "$USER_APPS/nsgcepa.desktop"
+echo "  Copied to user applications                ✓"
+
+# Register in mimeapps.list
+MIMEAPPS="$REAL_HOME/.config/mimeapps.list"
+mkdir -p "$(dirname "$MIMEAPPS")"
+touch "$MIMEAPPS"
+chown "$REAL_USER":"$REAL_USER" "$MIMEAPPS"
+
+# Remove any existing nsgcepa entries
+sed -i '/x-scheme-handler\/nsgcepa/d' "$MIMEAPPS"
+
+# Add under [Default Applications]
+if grep -q '^\[Default Applications\]' "$MIMEAPPS"; then
+    sed -i '/^\[Default Applications\]/a x-scheme-handler/nsgcepa=nsgcepa.desktop' "$MIMEAPPS"
+else
+    printf '\n[Default Applications]\nx-scheme-handler/nsgcepa=nsgcepa.desktop\n' >> "$MIMEAPPS"
+fi
+echo "  Registered in mimeapps.list                ✓"
+
+# KDE-specific: register protocol handler
+if [ "${XDG_CURRENT_DESKTOP:-}" = "KDE" ] || [ -d "$REAL_HOME/.local/share/kservices5" ] || command -v kbuildsycoca5 &>/dev/null; then
+    KDE_SERVICES="$REAL_HOME/.local/share/kservices5"
+    mkdir -p "$KDE_SERVICES"
+    cat > "$KDE_SERVICES/nsgcepa.protocol" << 'KPROTO'
+[Protocol]
+exec=/opt/Citrix/Browser-EPA/nsgcepa %u
+protocol=nsgcepa
+input=none
+output=none
+helper=true
+listing=false
+reading=false
+writing=false
+makedir=false
+deleting=false
+KPROTO
+    chown -R "$REAL_USER":"$REAL_USER" "$KDE_SERVICES"
+    # Rebuild KDE service cache
+    if command -v kbuildsycoca5 &>/dev/null; then
+        su "$REAL_USER" -c "kbuildsycoca5 --noincremental" >>"$LOGFILE" 2>&1 || true
+    fi
+    echo "  KDE protocol handler registered            ✓"
+fi
+
+# Update desktop database
+if command -v update-desktop-database &>/dev/null; then
+    update-desktop-database "$USER_APPS" >>"$LOGFILE" 2>&1 || true
+fi
 
 # ── Done ──
 rm -f "$LOGFILE"
