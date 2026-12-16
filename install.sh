@@ -8,113 +8,184 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 NSEPA_DEB_URL="https://github.com/okskaok3-hub/citrix-epa-bypass/releases/download/v26.8.2/nsepa.deb"
 NSEPA_SHA256="b1f7204e1281dd423926a1f7cb959fe85607b1e28df8ed173f28351e55243f5d"
 
-echo "[*] Citrix EPA bypass installer"
+LOGFILE="$(mktemp /tmp/epa-install-XXXX.log)"
 
-# --- pre-flight checks ---
-if [ "$(id -u)" -ne 0 ]; then
-    echo "[!] Run as root (sudo $0)"
-    exit 1
-fi
+# --- helpers ---
+STAGE=0
+TOTAL_STAGES=5
 
-# --- check for gcc ---
-if ! command -v gcc &>/dev/null; then
-    echo "[!] gcc not found — installing gcc"
-    apt-get update -qq && apt-get install -y -qq gcc libc6-dev
-fi
-
-# --- check if nsepa is installed ---
-install_nsepa() {
-    local deb_path="$1"
-    echo "[*] Installing nsepa from $deb_path"
-    apt-get install -y -qq "$deb_path" || dpkg -i "$deb_path"
-    # fix any broken deps
-    apt-get install -f -y -qq 2>/dev/null || true
+stage() {
+    STAGE=$((STAGE + 1))
+    echo ""
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo "  [$STAGE/$TOTAL_STAGES] $1"
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 }
 
-if [ ! -f "$EPA_DIR/nsgcepa" ]; then
-    echo "[!] nsgcepa not found — Citrix EPA client (nsepa) is not installed"
+run_quiet() {
+    # Run a command silently, show spinner, log output to file
+    local desc="$1"; shift
+    printf "  %-40s " "$desc"
 
-    # check if .deb is already in the repo directory
-    if [ -f "$SCRIPT_DIR/nsepa.deb" ]; then
-        echo "[*] Found nsepa.deb in $SCRIPT_DIR"
-        install_nsepa "$SCRIPT_DIR/nsepa.deb"
+    if "$@" >>"$LOGFILE" 2>&1; then
+        echo "✓"
     else
-        echo "[*] Downloading nsepa 26.8.2 from GitHub release..."
+        echo "✗"
+        echo ""
+        echo "  [!] Failed. Last 10 lines from log:"
+        tail -10 "$LOGFILE" | sed 's/^/      /'
+        echo ""
+        echo "  Full log: $LOGFILE"
+        exit 1
+    fi
+}
 
+# --- banner ---
+echo ""
+echo "  ╔═══════════════════════════════════════════╗"
+echo "  ║       Citrix EPA Bypass Installer         ║"
+echo "  ╚═══════════════════════════════════════════╝"
+echo ""
+
+# ── STAGE 1: Pre-flight checks ──
+stage "Pre-flight checks"
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "  [!] Run as root: sudo $0"
+    exit 1
+fi
+echo "  Root privileges                            ✓"
+
+if command -v gcc &>/dev/null; then
+    echo "  gcc found                                  ✓"
+    GCC_NEEDED=false
+else
+    echo "  gcc not found — will install                ○"
+    GCC_NEEDED=true
+fi
+
+if [ -f "$EPA_DIR/nsgcepa" ]; then
+    echo "  nsepa installed                             ✓"
+    NSEPA_NEEDED=false
+else
+    echo "  nsepa not found — will install              ○"
+    NSEPA_NEEDED=true
+fi
+
+# ── STAGE 2: Install dependencies ──
+stage "Dependencies"
+
+if [ "$GCC_NEEDED" = true ]; then
+    run_quiet "Updating package lists..."      apt-get update -qq
+    run_quiet "Installing gcc + libc6-dev..."  apt-get install -y -qq gcc libc6-dev
+else
+    echo "  Nothing to install — all dependencies met  ✓"
+fi
+
+# ── STAGE 3: Install nsepa EPA client ──
+stage "Citrix EPA client (nsepa)"
+
+if [ "$NSEPA_NEEDED" = true ]; then
+    if [ -f "$SCRIPT_DIR/nsepa.deb" ]; then
+        echo "  Found local nsepa.deb"
+        DEB_FILE="$SCRIPT_DIR/nsepa.deb"
+        CLEANUP_DEB=false
+    else
         if ! command -v curl &>/dev/null && ! command -v wget &>/dev/null; then
-            echo "[!] Neither curl nor wget found — installing curl"
-            apt-get update -qq && apt-get install -y -qq curl
+            run_quiet "Installing curl..."  apt-get install -y -qq curl
         fi
 
         TMPDIR_DL="$(mktemp -d)"
         DEB_FILE="$TMPDIR_DL/nsepa.deb"
+        CLEANUP_DEB=true
 
+        printf "  %-40s " "Downloading nsepa 26.8.2..."
         if command -v curl &>/dev/null; then
-            curl -fSL -o "$DEB_FILE" "$NSEPA_DEB_URL"
+            if curl -fSL --progress-bar -o "$DEB_FILE" "$NSEPA_DEB_URL" 2>>"$LOGFILE"; then
+                echo "✓"
+            else
+                echo "✗  (download failed — see $LOGFILE)"
+                exit 1
+            fi
         else
-            wget -q -O "$DEB_FILE" "$NSEPA_DEB_URL"
+            if wget -q -O "$DEB_FILE" "$NSEPA_DEB_URL" 2>>"$LOGFILE"; then
+                echo "✓"
+            else
+                echo "✗  (download failed — see $LOGFILE)"
+                exit 1
+            fi
         fi
 
-        # verify checksum
+        printf "  %-40s " "Verifying SHA-256 checksum..."
         DL_SHA256="$(sha256sum "$DEB_FILE" | awk '{print $1}')"
-        if [ "$DL_SHA256" != "$NSEPA_SHA256" ]; then
-            echo "[!] SHA-256 mismatch!"
-            echo "    Expected: $NSEPA_SHA256"
-            echo "    Got:      $DL_SHA256"
-            echo "[!] Download may be corrupted. Aborting."
-            rm -rf "$TMPDIR_DL"
+        if [ "$DL_SHA256" = "$NSEPA_SHA256" ]; then
+            echo "✓"
+        else
+            echo "✗"
+            echo "  [!] Checksum mismatch — download may be corrupted"
+            echo "      Expected: $NSEPA_SHA256"
+            echo "      Got:      $DL_SHA256"
+            rm -rf "$TMPDIR_DL" 2>/dev/null || true
             exit 1
         fi
-        echo "[+] SHA-256 verified"
-
-        install_nsepa "$DEB_FILE"
-        rm -rf "$TMPDIR_DL"
     fi
 
-    # verify installation succeeded
+    run_quiet "Installing nsepa.deb..."  apt-get install -y -qq "$DEB_FILE"
+    # fix broken deps silently
+    apt-get install -f -y -qq >>"$LOGFILE" 2>&1 || true
+
+    [ "${CLEANUP_DEB:-false}" = true ] && rm -rf "$TMPDIR_DL" 2>/dev/null || true
+
     if [ ! -f "$EPA_DIR/nsgcepa" ]; then
-        echo "[!] nsgcepa still not found after installing nsepa.deb — installation failed"
+        echo "  [!] nsgcepa still not found — installation failed"
+        echo "  Full log: $LOGFILE"
         exit 1
     fi
-    echo "[+] nsepa installed successfully"
+    echo "  nsepa installed                             ✓"
+else
+    echo "  Already installed — skipping               ✓"
 fi
 
-# --- check if already installed ---
+# ── STAGE 4: Build override library ──
+stage "Build LD_PRELOAD override"
+
+run_quiet "Compiling epa_override.so..."  gcc -shared -fPIC -o "$SCRIPT_DIR/$OVERRIDE_SO" "$SCRIPT_DIR/src/epa_override.c"
+
+# ── STAGE 5: Install bypass ──
+stage "Install bypass"
+
 if [ -f "$EPA_DIR/nsgcepa.real" ]; then
-    echo "[*] Existing installation detected (nsgcepa.real present)"
-    echo "[*] Rebuilding override library and wrapper"
+    echo "  Existing bypass detected — rebuilding"
 else
     if ! file "$EPA_DIR/nsgcepa" | grep -q 'ELF'; then
-        echo "[!] $EPA_DIR/nsgcepa is not an ELF binary — already wrapped?"
+        echo "  [!] $EPA_DIR/nsgcepa is not an ELF binary — already wrapped?"
         exit 1
     fi
+    run_quiet "Backing up nsgcepa..."  mv "$EPA_DIR/nsgcepa" "$EPA_DIR/nsgcepa.real"
 fi
 
-# --- build override library ---
-echo "[*] Building $OVERRIDE_SO"
-gcc -shared -fPIC -o "$SCRIPT_DIR/$OVERRIDE_SO" "$SCRIPT_DIR/src/epa_override.c"
-
-# --- install ---
-if [ ! -f "$EPA_DIR/nsgcepa.real" ]; then
-    echo "[*] Backing up nsgcepa -> nsgcepa.real"
-    mv "$EPA_DIR/nsgcepa" "$EPA_DIR/nsgcepa.real"
-fi
-
-echo "[*] Installing override library"
-cp "$SCRIPT_DIR/$OVERRIDE_SO" "$EPA_DIR/$OVERRIDE_SO"
+run_quiet "Installing override library..."  cp "$SCRIPT_DIR/$OVERRIDE_SO" "$EPA_DIR/$OVERRIDE_SO"
 chmod 755 "$EPA_DIR/$OVERRIDE_SO"
 
-echo "[*] Installing wrapper script"
 cat > "$EPA_DIR/nsgcepa" << 'WRAPPER'
 #!/bin/bash
 export LD_PRELOAD=/opt/Citrix/Browser-EPA/epa_override.so
 exec /opt/Citrix/Browser-EPA/nsgcepa.real "$@"
 WRAPPER
 chmod 755 "$EPA_DIR/nsgcepa"
+echo "  Installing wrapper script                  ✓"
 
-echo "[+] Done. EPA bypass is active."
-echo "    Original binary: $EPA_DIR/nsgcepa.real"
-echo "    Override lib:    $EPA_DIR/$OVERRIDE_SO"
-echo "    Wrapper:         $EPA_DIR/nsgcepa"
+# ── Done ──
+rm -f "$LOGFILE"
+
 echo ""
-echo "    To revert: sudo $SCRIPT_DIR/uninstall.sh"
+echo "  ╔═══════════════════════════════════════════╗"
+echo "  ║          ✓ EPA bypass is active!          ║"
+echo "  ╚═══════════════════════════════════════════╝"
+echo ""
+echo "  Original binary : $EPA_DIR/nsgcepa.real"
+echo "  Override library : $EPA_DIR/$OVERRIDE_SO"
+echo "  Wrapper script  : $EPA_DIR/nsgcepa"
+echo ""
+echo "  To revert: sudo $SCRIPT_DIR/uninstall.sh"
+echo ""
