@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Citrix EPA Bypass",
+  "version": "1.0",
+  "description": "Bypasses Citrix Endpoint Analysis checks for authorized security testing",
+  "permissions": [
+    "webRequest",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://*/logon/*",
+    "https://*/cgi/*",
+    "https://*/epa*",
+    "https://*/vpn/*",
+    "https://*/pluginResults*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["https://*/logon/LogonPoint/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

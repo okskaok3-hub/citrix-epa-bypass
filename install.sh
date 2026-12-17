@@ -192,6 +192,7 @@ fi
 stage "Build LD_PRELOAD override"
 
 run_quiet "Compiling epa_override.so..."  gcc -shared -fPIC -o "$SCRIPT_DIR/$OVERRIDE_SO" "$SCRIPT_DIR/src/epa_override.c"
+run_quiet "Compiling port_redirect.so..."  gcc -shared -fPIC -o "$SCRIPT_DIR/port_redirect.so" "$SCRIPT_DIR/src/port_redirect.c" -ldl
 
 # ── STAGE 5: Install bypass ──
 stage "Install bypass"
@@ -208,6 +209,10 @@ fi
 
 run_quiet "Installing override library..."  cp "$SCRIPT_DIR/$OVERRIDE_SO" "$EPA_DIR/$OVERRIDE_SO"
 chmod 755 "$EPA_DIR/$OVERRIDE_SO"
+run_quiet "Installing port redirect..."  cp "$SCRIPT_DIR/port_redirect.so" "$EPA_DIR/port_redirect.so"
+chmod 755 "$EPA_DIR/port_redirect.so"
+run_quiet "Installing EPA server..."  cp "$SCRIPT_DIR/epa_server.py" "$EPA_DIR/epa_server.py"
+chmod 755 "$EPA_DIR/epa_server.py"
 
 cat > "$EPA_DIR/nsgcepa" << 'WRAPPER'
 #!/bin/bash
@@ -323,6 +328,15 @@ with open(p, 'w') as f: json.dump(h, f)
     [ "$FF_FIXED" -gt 0 ] && echo "  Firefox handler registered ($FF_FIXED profiles) ✓"
 fi
 
+# Install browser extension files for manual loading
+EXT_DIR="$EPA_DIR/extension"
+if [ -d "$SCRIPT_DIR/extension" ]; then
+    mkdir -p "$EXT_DIR"
+    cp "$SCRIPT_DIR/extension/"* "$EXT_DIR/"
+    chown -R "$REAL_USER":"$REAL_USER" "$EXT_DIR"
+    echo "  Browser extension installed                 ✓"
+fi
+
 # ── Done ──
 rm -f "$LOGFILE"
 
@@ -340,4 +354,11 @@ echo ""
 echo "  ⚠  Use Chromium or Chrome — Firefox ESR blocks EPA protocol"
 echo "     handler launches from JavaScript. If using Firefox, open"
 echo "     nsgcepa://test in the address bar first to register it."
+echo ""
+echo "  ★  KDE Plasma / protocol handler issues?"
+echo "     Load the browser extension for a dialog-free bypass:"
+echo "     1. Open chrome://extensions (enable Developer mode)"
+echo "     2. Click 'Load unpacked' → select $EXT_DIR"
+echo "     3. Run: python3 $EPA_DIR/epa_server.py &"
+echo "     4. Navigate to your Citrix Gateway login page"
 echo ""
