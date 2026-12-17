@@ -46,6 +46,78 @@ No manual dependency installation required.
 
 If you must use Firefox, type `nsgcepa://test` in the address bar first to register the handler, then try the EPA page. This may work in some Firefox versions but is unreliable.
 
+## KDE Plasma / Protocol Handler Issues
+
+On KDE Plasma (and some other DEs), the `nsgcepa://` protocol handler shows an "Open with" dialog instead of silently launching nsgcepa. The browser extension bypasses this entirely.
+
+### Quick Start
+
+```bash
+# 1. Run the standard install first
+sudo bash install.sh
+
+# 2. Start the EPA proxy server (keeps running in background)
+python3 /opt/Citrix/Browser-EPA/epa_server.py &
+
+# 3. Launch Chromium with the extension loaded
+chromium --load-extension=/opt/Citrix/Browser-EPA/extension \
+         https://your-gateway.example.com
+```
+
+### Manual Extension Install (persistent across restarts)
+
+1. Open `chrome://extensions` in Chromium/Chrome
+2. Enable **Developer mode** (top-right toggle)
+3. Click **Load unpacked** → select `/opt/Citrix/Browser-EPA/extension`
+4. Start the EPA server before logging in:
+   ```bash
+   python3 /opt/Citrix/Browser-EPA/epa_server.py &
+   ```
+5. Navigate to your Citrix Gateway login page
+
+### How It Works
+
+```
+Browser                    EPA Server (:3118)              nsgcepa.real (:3119)
+  │                              │                                │
+  │  login + 2FA                 │                                │
+  │  ───────────────►            │                                │
+  │                              │                                │
+  │  EPA triggered               │                                │
+  │  extension intercepts        │                                │
+  │  linux_launchEpaApp()        │                                │
+  │                              │                                │
+  │  GET /launch?url=nsgcepa://  │                                │
+  │  ─────────────────────────►  │  exec nsgcepa.real             │
+  │                              │  LD_PRELOAD=epa_override.so    │
+  │                              │  ─────────────────────────────►│
+  │                              │                                │
+  │  polls /pluginResults        │      scan passes (overridden)  │
+  │  on gateway                  │      POST /epas to gateway     │
+  │  ◄─────────────────────────  │  ◄─────────────────────────────│
+  │                              │                                │
+  │  EPA passed → workspace      │                                │
+```
+
+The extension uses `Object.defineProperty` to hook `linux_launchEpaApp` at `document_start` — before nsg-epa.js can define and call it — avoiding race conditions. The EPA server launches `nsgcepa.real` with `LD_PRELOAD` overrides, completely bypassing the protocol handler.
+
+### Autostart the EPA Server
+
+To start the EPA server automatically on login:
+
+```bash
+mkdir -p ~/.config/autostart
+cat > ~/.config/autostart/epa-server.desktop << 'EOF'
+[Desktop Entry]
+Type=Application
+Name=EPA Server
+Exec=python3 /opt/Citrix/Browser-EPA/epa_server.py
+Hidden=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+EOF
+```
+
 ## Diagnostics
 
 ```bash
@@ -72,6 +144,12 @@ sudo bash uninstall.sh
 
 ```
 src/epa_override.c   — LD_PRELOAD override (evaluate_EPA interposition)
+src/port_redirect.c  — LD_PRELOAD shim to redirect nsgcepa port binding
+epa_server.py        — EPA proxy server for browser extension mode
+extension/           — Chrome/Chromium extension (MV3)
+  manifest.json      — Extension manifest
+  content.js         — MAIN world script that hooks EPA functions
+  background.js      — Service worker for nsgcepa:// navigation blocking
 install.sh           — Build + install bypass, register browser handler
 verify.sh            — 15-point diagnostic checker
 uninstall.sh         — Restore original binary
