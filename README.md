@@ -1,6 +1,6 @@
 # citrix-epa-bypass
 
-Bypass Citrix Gateway EPA (End Point Analysis) posture checks on Linux.
+Bypass Citrix Gateway EPA (End Point Analysis) posture checks on Linux and Windows.
 
 ## Problem
 
@@ -118,6 +118,17 @@ X-GNOME-Autostart-enabled=true
 EOF
 ```
 
+## Windows (nsepa 26.7.1.15 x64)
+
+The Windows EPA client implements `opswat`/`epafactory` natively (there is no Linux-style "not performed" hole), but posture evaluation is still client-side inside `nsepa.exe`. The Windows port injects a small hook DLL into `nsepa.exe` when COM activates it and patches the in-memory scan evaluator.
+
+```powershell
+cd windows
+.\epa_watch.exe
+```
+
+Start the watcher before logging in; check `%TEMP%\epa_hook.log` for `scan() @0x518d0 ... PATCHED`. No admin rights or installed-file changes required. Prebuilt binaries and source are in [`windows/`](windows/README.md) — see [windows/README.md](windows/README.md) for details, offsets, and build instructions.
+
 ## Diagnostics
 
 ```bash
@@ -139,6 +150,7 @@ sudo bash uninstall.sh
 - EPA client `nsepa` 26.8.2
 - `libepalib.so` with symbol table intact
 - Chromium 136+ / Chrome / Brave
+- Windows 11 x64 (build 26300) — nsepa 26.7.1.15 x64 in-memory patch validated against a suspended `nsepa.exe`
 
 ## Files
 
@@ -154,6 +166,7 @@ install.sh           — Build + install bypass, register browser handler
 verify.sh            — 15-point diagnostic checker
 uninstall.sh         — Restore original binary
 WRITEUP.md           — Full reverse engineering writeup
+windows/             — Windows nsepa hook (Rust source, build.bat, prebuilt DLL/EXE, README)
 ```
 
 ## Technical details

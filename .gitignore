@@ -1,2 +1,6 @@
 *.so
 *.o
+*.pdb
+*.exp
+*.lib
+target/
